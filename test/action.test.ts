@@ -396,22 +396,26 @@ describe("secure action packaging", () => {
     assert.doesNotMatch(action, /npm ci|npm install|npm run build|using:\s*composite/);
   });
 
-  it("keeps the disabled workflow on workflow_dispatch with no Action execution", () => {
+  it("runs the published MergeMinder Action on pull_request with read-only permissions", () => {
     const workflow = readFileSync(join(repoRoot, ".github/workflows/mergeminder.yml"), "utf8");
     const active = workflow
       .split("\n")
       .filter((line) => !line.trim().startsWith("#"))
       .join("\n");
 
-    assert.match(active, /^on:\n  workflow_dispatch:\n/m);
-    assert.doesNotMatch(active, /pull_request:/);
+    assert.match(active, /^on:\n  pull_request:\n    types: \[opened, synchronize, reopened\]\n/m);
+    assert.doesNotMatch(active, /workflow_dispatch/);
     assert.doesNotMatch(active, /pull_request_target/);
-    assert.match(active, /permissions:\s*\{\}/);
-    assert.doesNotMatch(active, /contents:|pull-requests:/);
-    assert.doesNotMatch(active, /uses:/);
+    assert.match(active, /permissions:\n  contents: read\n  pull-requests: read\n/);
+    assert.doesNotMatch(active, /contents:\s*write|pull-requests:\s*write/);
+    assert.match(
+      active,
+      /uses: Taskintamim\/mergeminder@a35f6a291f282a6e0a11a4e530e8a6fbc34f1dac/,
+    );
+    assert.match(active, /github-token: \$\{\{ github\.token \}\}/);
+    assert.doesNotMatch(active, /uses:\s*\.\//);
     assert.doesNotMatch(active, /actions\/checkout/);
-    assert.doesNotMatch(active, /npm ci|npm install|npm run build/);
-    assert.match(active, /not yet enabled/);
-    assert.doesNotMatch(active, /exit 1/);
+    assert.doesNotMatch(active, /npm ci|npm install|npm run build|npm build/);
+    assert.equal((active.match(/uses:/g) ?? []).length, 1);
   });
 });

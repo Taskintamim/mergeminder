@@ -1,32 +1,18 @@
 name: MergeMinder
 
 on:
-  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
 
-permissions: {}
-
-# PR automation is disabled because this workspace has no git remote and no
-# trusted published Action commit SHA. Do not invent an owner, repository, or SHA.
-#
-# Publishing steps:
-# 1. Create a GitHub repository and add it as the git remote. Use the real owner and name.
-# 2. Commit the source together with the bundled dist/index.js artifact.
-# 3. Push the default branch.
-# 4. Copy the full 40-character commit SHA of that published commit.
-# 5. Replace the disabled job below with:
-#      - name: Run MergeMinder
-#        uses: OWNER/REPOSITORY@FULL_COMMIT_SHA
-#        with:
-#          github-token: ${{ github.token }}
-# 6. Keep permissions limited to contents: read and pull-requests: read.
-# Never trigger this workflow from the privileged target event, never run the
-# local Action checkout, and never install or compile during pull request analysis.
+permissions:
+  contents: read
+  pull-requests: read
 
 jobs:
   completeness:
     runs-on: ubuntu-latest
     steps:
-      - name: MergeMinder PR automation is not enabled
-        run: |
-          echo "MergeMinder pull request automation is not yet enabled."
-          echo "Publish the Action and pin a trusted full commit SHA before enabling it."
+      - name: Run MergeMinder
+        uses: Taskintamim/mergeminder@a35f6a291f282a6e0a11a4e530e8a6fbc34f1dac
+        with:
+          github-token: ${{ github.token }}
