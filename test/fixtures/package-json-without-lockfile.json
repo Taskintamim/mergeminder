@@ -1,0 +1,15 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "package-lock.json",
+    "src/index.ts"
+  ],
+  "files": [
+    {
+      "path": "package.json",
+      "status": "modified",
+      "previousContent": "{\n  \"name\": \"demo\",\n  \"dependencies\": {\n    \"left-pad\": \"1.3.0\"\n  }\n}\n",
+      "content": "{\n  \"name\": \"demo\",\n  \"dependencies\": {\n    \"left-pad\": \"1.3.0\",\n    \"lodash\": \"^4.17.21\"\n  }\n}\n"
+    }
+  ]
+}

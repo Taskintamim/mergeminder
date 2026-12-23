@@ -1,0 +1,417 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { collectAnalysisInput } from "../src/action/collect.js";
+import { escapeMarkdown, truncateUtf8 } from "../src/action/escape.js";
+import { createGitHubDataSource } from "../src/action/github.js";
+import { reconstructPullRequestInventory } from "../src/action/inventory.js";
+import { mapPullRequestFiles } from "../src/action/map-files.js";
+import { runMergeMinder } from "../src/action/run.js";
+import { MAX_SUMMARY_BYTES, renderSummary } from "../src/action/summary.js";
+import type { ActionRuntime, GitHubDataSource, PullRequestFile } from "../src/action/types.js";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+function createRuntime(): ActionRuntime & {
+  warnings: Array<{ message: string; title?: string }>;
+  failures: string[];
+  summaries: string[];
+  infos: string[];
+} {
+  const warnings: Array<{ message: string; title?: string }> = [];
+  const failures: string[] = [];
+  const summaries: string[] = [];
+  const infos: string[] = [];
+
+  return {
+    warnings,
+    failures,
+    summaries,
+    infos,
+    info(message) {
+      infos.push(message);
+    },
+    warning(message, title) {
+      warnings.push({ message, title });
+    },
+    setFailed(message) {
+      failures.push(message);
+    },
+    async writeSummary(markdown) {
+      summaries.push(markdown);
+    },
+  };
+}
+
+function createGitHub(overrides: Partial<GitHubDataSource> = {}): GitHubDataSource {
+  return {
+    async getPullRequest() {
+      return { headSha: "forkhead", baseSha: "basesha", changedFiles: 1 };
+    },
+    async listPullRequestFiles() {
+      return [
+        {
+          filename: "src/billing.ts",
+          status: "added",
+          patch: "@@ -0,0 +1 @@\n+export const total = 1;\n",
+        },
+      ];
+    },
+    async getRepositoryTree() {
+      return {
+        truncated: false,
+        paths: ["package.json", "README.md"],
+      };
+    },
+    ...overrides,
+  };
+}
+
+describe("mapPullRequestFiles", () => {
+  it("maps renamed files and preserves available patches", () => {
+    const mapped = mapPullRequestFiles([
+      {
+        filename: "src/invoice.ts",
+        previous_filename: "src/billing.ts",
+        status: "renamed",
+        patch: "@@ -1 +1 @@\n-old\n+new\n",
+      },
+    ]);
+
+    assert.deepEqual(mapped, [
+      {
+        path: "src/invoice.ts",
+        previousPath: "src/billing.ts",
+        status: "renamed",
+        patch: "@@ -1 +1 @@\n-old\n+new\n",
+      },
+    ]);
+  });
+
+  it("keeps files whose patches are missing", () => {
+    const mapped = mapPullRequestFiles([{ filename: "src/config.ts", status: "modified" }]);
+    assert.equal(mapped[0]?.path, "src/config.ts");
+    assert.equal(mapped[0]?.patch, undefined);
+  });
+
+  it("maps added, modified, removed, copied, and changed statuses", () => {
+    const mapped = mapPullRequestFiles([
+      { filename: "added.ts", status: "added", patch: "+a" },
+      { filename: "modified.ts", status: "modified", patch: "+b" },
+      { filename: "removed.ts", status: "removed" },
+      { filename: "copied.ts", status: "copied", patch: "+c" },
+      { filename: "changed.ts", status: "changed", patch: "+d" },
+    ]);
+
+    assert.deepEqual(
+      mapped.map((file) => [file.path, file.status]),
+      [
+        ["added.ts", "added"],
+        ["modified.ts", "modified"],
+        ["removed.ts", "removed"],
+        ["copied.ts", "added"],
+        ["changed.ts", "modified"],
+      ],
+    );
+  });
+});
+
+describe("reconstructPullRequestInventory", () => {
+  it("applies added, modified, removed, and renamed statuses to the base tree", () => {
+    const inventory = reconstructPullRequestInventory(
+      ["README.md", "src/old.ts", "src/keep.ts", "src/gone.ts"],
+      [
+        { path: "src/new.ts", status: "added" },
+        { path: "src/keep.ts", status: "modified" },
+        { path: "src/gone.ts", status: "removed" },
+        { path: "src/renamed.ts", previousPath: "src/old.ts", status: "renamed" },
+      ],
+    );
+
+    assert.deepEqual(inventory, ["README.md", "src/keep.ts", "src/new.ts", "src/renamed.ts"]);
+  });
+});
+
+describe("createGitHubDataSource", () => {
+  it("paginates pull request files and reads the requested repository tree", async () => {
+    const pages: PullRequestFile[][] = [
+      [{ filename: "a.ts", status: "modified", patch: "+a" }],
+      [{ filename: "b.ts", status: "added", patch: "+b" }],
+    ];
+    const calls: string[] = [];
+
+    const source = createGitHubDataSource({
+      async paginate(_endpoint, params) {
+        calls.push(`list:${params.per_page}`);
+        return pages.flat();
+      },
+      rest: {
+        pulls: {
+          async get() {
+            return { data: { changed_files: 2, head: { sha: "headsha" }, base: { sha: "basesha" } } };
+          },
+          listFiles: { endpoint: "listFiles" },
+        },
+        git: {
+          async getCommit(params) {
+            calls.push(`commit:${params.commit_sha}`);
+            return { data: { tree: { sha: "treesha" } } };
+          },
+          async getTree(params) {
+            calls.push(`tree:${params.tree_sha}:${params.recursive}`);
+            return {
+              data: {
+                truncated: false,
+                tree: [
+                  { path: "a.ts", type: "blob" },
+                  { path: "src", type: "tree" },
+                  { path: "b.ts", type: "blob" },
+                ],
+              },
+            };
+          },
+        },
+      },
+    });
+
+    const pullRequest = await source.getPullRequest("acme", "demo", 7);
+    const files = await source.listPullRequestFiles("acme", "demo", 7);
+    const tree = await source.getRepositoryTree("acme", "demo", pullRequest.baseSha);
+
+    assert.equal(pullRequest.headSha, "headsha");
+    assert.equal(pullRequest.baseSha, "basesha");
+    assert.deepEqual(
+      files.map((file) => file.filename),
+      ["a.ts", "b.ts"],
+    );
+    assert.deepEqual(tree.paths, ["a.ts", "b.ts"]);
+    assert.deepEqual(calls, ["list:100", "commit:basesha", "tree:treesha:true"]);
+  });
+});
+
+describe("collectAnalysisInput", () => {
+  it("fetches the base repository tree for fork pull requests and reconstructs inventory", async () => {
+    const requestedShas: string[] = [];
+    const collected = await collectAnalysisInput(
+      createGitHub({
+        async getPullRequest() {
+          return { headSha: "fork-head-sha", baseSha: "base-sha", changedFiles: 2 };
+        },
+        async listPullRequestFiles() {
+          return [
+            { filename: "src/new.ts", status: "added", patch: "+export const n = 1;\n" },
+            {
+              filename: "src/renamed.ts",
+              previous_filename: "src/old.ts",
+              status: "renamed",
+              patch: "@@ -1 +1 @@\n-old\n+new\n",
+            },
+          ];
+        },
+        async getRepositoryTree(_owner, _repo, sha) {
+          requestedShas.push(sha);
+          return { truncated: false, paths: ["README.md", "src/old.ts"] };
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 11 },
+    );
+
+    assert.deepEqual(requestedShas, ["base-sha"]);
+    assert.equal(requestedShas.includes("fork-head-sha"), false);
+    assert.deepEqual(collected.repositoryFiles, ["README.md", "src/new.ts", "src/renamed.ts"]);
+  });
+
+  it("omits repositoryFiles when the base tree is truncated", async () => {
+    const collected = await collectAnalysisInput(
+      createGitHub({
+        async getRepositoryTree() {
+          return { truncated: true, paths: ["src/billing.ts"] };
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 3 },
+    );
+
+    assert.equal(collected.repositoryFiles, undefined);
+    assert.equal(collected.coverageIssues[0]?.code, "truncated-tree");
+  });
+
+  it("records missing patches as incomplete coverage", async () => {
+    const collected = await collectAnalysisInput(
+      createGitHub({
+        async listPullRequestFiles() {
+          return [{ filename: "src/config.ts", status: "modified" }];
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 3 },
+    );
+
+    assert.equal(collected.coverageIssues.some((issue) => issue.code === "missing-patches"), true);
+    assert.deepEqual(collected.files[0], { path: "src/config.ts", status: "modified" });
+  });
+
+  it("reports incomplete coverage when the pull request file list is capped", async () => {
+    const collected = await collectAnalysisInput(
+      createGitHub({
+        async getPullRequest() {
+          return { headSha: "forkhead", baseSha: "basesha", changedFiles: 4 };
+        },
+        async listPullRequestFiles() {
+          return [{ filename: "README.md", status: "modified", patch: "+docs\n" }];
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 8 },
+    );
+
+    assert.equal(collected.coverageIssues.some((issue) => issue.code === "incomplete-file-list"), true);
+  });
+});
+
+describe("runMergeMinder", () => {
+  it("passes collected files and repository paths into analyze and warns without failing", async () => {
+    const runtime = createRuntime();
+    await runMergeMinder(createGitHub(), { owner: "acme", repo: "demo", pullNumber: 9 }, runtime);
+
+    assert.equal(runtime.failures.length, 0);
+    assert.equal(runtime.warnings.some((warning) => warning.title === "missing-tests"), true);
+    assert.match(runtime.summaries[0] ?? "", /missing\\-tests/);
+    assert.match(runtime.summaries[0] ?? "", /src\/billing/);
+    assert.doesNotMatch(runtime.summaries[0] ?? "", /\+export const total/);
+    assert.equal(runtime.infos.some((line) => line.includes("+export const total")), false);
+  });
+
+  it("does not claim checks passed when coverage is incomplete", async () => {
+    const runtime = createRuntime();
+    await runMergeMinder(
+      createGitHub({
+        async getPullRequest() {
+          return { headSha: "forkhead", baseSha: "basesha", changedFiles: 1 };
+        },
+        async listPullRequestFiles() {
+          return [{ filename: "README.md", status: "modified", patch: "@@ -1 +1 @@\n-old\n+new\n" }];
+        },
+        async getRepositoryTree() {
+          return { truncated: true, paths: ["README.md"] };
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 4 },
+      runtime,
+    );
+
+    assert.equal(runtime.failures.length, 0);
+    assert.match(runtime.summaries[0] ?? "", /not confirmed as passed/);
+    assert.doesNotMatch(runtime.summaries[0] ?? "", /No completeness findings/);
+    assert.equal(runtime.warnings.some((warning) => warning.title === "incomplete-coverage"), true);
+  });
+
+  it("surfaces GitHub API failures to the caller", async () => {
+    await assert.rejects(
+      () =>
+        runMergeMinder(
+          createGitHub({
+            async getPullRequest() {
+              throw new Error("GitHub API unavailable");
+            },
+          }),
+          { owner: "acme", repo: "demo", pullNumber: 1 },
+          createRuntime(),
+        ),
+      /GitHub API unavailable/,
+    );
+  });
+});
+
+describe("renderSummary", () => {
+  it("states that a complete run with no findings passed", () => {
+    const markdown = renderSummary([], []);
+    assert.match(markdown, /No completeness findings/);
+    assert.match(markdown, /Coverage: complete/);
+  });
+
+  it("escapes malicious Markdown, HTML, and link payloads in findings and paths", () => {
+    const markdown = renderSummary(
+      [
+        {
+          checkId: "missing-tests",
+          severity: "error",
+          message: "See [click](https://evil.example) and <script>alert(1)</script>\nnext",
+          evidence: ["src/`inject`.ts", "docs/a|b.md", "![x](https://evil.example/x.png)"],
+        },
+      ],
+      [
+        {
+          code: "missing-patches",
+          message: "Patch missing for <img src=x onerror=alert(1)>",
+          paths: ["foo`bar.ts", "javascript:alert(1)"],
+        },
+      ],
+    );
+
+    assert.equal(markdown.includes("<script>"), false);
+    assert.equal(markdown.includes("<img"), false);
+    assert.equal(markdown.includes("[click](https://evil.example)"), false);
+    assert.equal(markdown.includes("![x](https://evil.example/x.png)"), false);
+    assert.equal(markdown.includes("`inject`"), false);
+    assert.match(markdown, /&lt;script&gt;/);
+    assert.match(markdown, /\\\[click\\\]\\\(https:\/\/evil\\.example\\\)/);
+    assert.match(markdown, /src\/\\`inject\\`\\.ts/);
+  });
+
+  it("truncates summaries that exceed GitHub's 1 MiB limit", () => {
+    const huge = "a".repeat(MAX_SUMMARY_BYTES);
+    const markdown = renderSummary(
+      [{ checkId: "missing-docs", severity: "warning", message: huge, evidence: ["README.md"] }],
+      [],
+    );
+
+    assert.equal(Buffer.byteLength(markdown, "utf8") <= MAX_SUMMARY_BYTES, true);
+    assert.match(markdown, /Summary truncated/);
+  });
+});
+
+describe("escapeMarkdown", () => {
+  it("neutralizes backticks, pipes, brackets, HTML, and newlines", () => {
+    const escaped = escapeMarkdown("`<b>|x|[y](z)\n`");
+    assert.equal(escaped.includes("<b>"), false);
+    assert.equal(escaped.includes("\n"), false);
+    assert.match(escaped, /\\`/);
+    assert.match(escaped, /\\\|/);
+    assert.match(escaped, /\\\[y\\\]/);
+  });
+});
+
+describe("truncateUtf8", () => {
+  it("does not split a multibyte character when truncating", () => {
+    const truncated = truncateUtf8("ééé", 5, "!");
+    assert.equal(Buffer.byteLength(truncated, "utf8") <= 5, true);
+  });
+});
+
+describe("secure action packaging", () => {
+  it("uses a bundled node24 JavaScript Action and does not build during PR analysis", () => {
+    const action = readFileSync(join(repoRoot, "action.yml"), "utf8");
+    assert.match(action, /using:\s*node24/);
+    assert.match(action, /main:\s*dist\/index\.js/);
+    assert.doesNotMatch(action, /npm ci|npm install|npm run build|using:\s*composite/);
+  });
+
+  it("keeps the disabled workflow on workflow_dispatch with no Action execution", () => {
+    const workflow = readFileSync(join(repoRoot, ".github/workflows/mergeminder.yml"), "utf8");
+    const active = workflow
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+
+    assert.match(active, /^on:\n  workflow_dispatch:\n/m);
+    assert.doesNotMatch(active, /pull_request:/);
+    assert.doesNotMatch(active, /pull_request_target/);
+    assert.match(active, /permissions:\s*\{\}/);
+    assert.doesNotMatch(active, /contents:|pull-requests:/);
+    assert.doesNotMatch(active, /uses:/);
+    assert.doesNotMatch(active, /actions\/checkout/);
+    assert.doesNotMatch(active, /npm ci|npm install|npm run build/);
+    assert.match(active, /not yet enabled/);
+    assert.doesNotMatch(active, /exit 1/);
+  });
+});

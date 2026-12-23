@@ -1,0 +1,14 @@
+name: MergeMinder
+description: Don't miss what your PR needs. Deterministic pull request completeness checks.
+author: MergeMinder
+inputs:
+  github-token:
+    description: GitHub token with contents:read and pull-requests:read.
+    required: false
+    default: ${{ github.token }}
+runs:
+  using: node24
+  main: dist/index.js
+branding:
+  icon: check-circle
+  color: blue

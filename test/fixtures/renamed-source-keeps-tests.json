@@ -1,0 +1,20 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "src/invoice.ts",
+    "src/invoice.test.ts"
+  ],
+  "files": [
+    {
+      "path": "src/invoice.ts",
+      "previousPath": "src/billing.ts",
+      "status": "renamed",
+      "patch": "@@ -1,1 +1,1 @@\n-export function total() {}\n+export function invoiceTotal() {}\n"
+    },
+    {
+      "path": "src/invoice.test.ts",
+      "previousPath": "src/billing.test.ts",
+      "status": "renamed"
+    }
+  ]
+}

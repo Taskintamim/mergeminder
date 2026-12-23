@@ -1,0 +1,19 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "prisma/schema.prisma",
+    "prisma/migrations/20240101000000_init/migration.sql"
+  ],
+  "files": [
+    {
+      "path": "prisma/schema.prisma",
+      "status": "modified",
+      "patch": "@@ -10,6 +10,7 @@ model User {\n   id    Int    @id\n   email String\n+  name  String\n }\n"
+    },
+    {
+      "path": "prisma/migrations/20241223000000_add_name/migration.sql",
+      "status": "added",
+      "content": "ALTER TABLE \"User\" ADD COLUMN \"name\" TEXT NOT NULL;\n"
+    }
+  ]
+}

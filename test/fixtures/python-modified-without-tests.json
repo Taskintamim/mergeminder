@@ -1,0 +1,14 @@
+{
+  "repositoryFiles": [
+    "pyproject.toml",
+    "app/users.py",
+    "README.md"
+  ],
+  "files": [
+    {
+      "path": "app/users.py",
+      "status": "modified",
+      "patch": "@@ -1,2 +1,3 @@\n def list_users():\n+    return []\n     pass\n"
+    }
+  ]
+}

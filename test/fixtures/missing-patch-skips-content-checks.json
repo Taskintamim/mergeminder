@@ -1,0 +1,13 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "src/config.ts",
+    ".env.example"
+  ],
+  "files": [
+    {
+      "path": "src/config.ts",
+      "status": "modified"
+    }
+  ]
+}

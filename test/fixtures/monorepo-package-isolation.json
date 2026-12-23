@@ -1,0 +1,17 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "packages/web/package.json",
+    "packages/web/src/format.ts",
+    "packages/api/package.json",
+    "packages/api/src/format.ts",
+    "packages/api/src/format.test.ts"
+  ],
+  "files": [
+    {
+      "path": "packages/web/src/format.ts",
+      "status": "modified",
+      "patch": "@@ -1,1 +1,2 @@\n export const format = (value: string) => value;\n+export const trim = (value: string) => value.trim();\n"
+    }
+  ]
+}

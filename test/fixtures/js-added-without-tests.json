@@ -1,0 +1,15 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "src/index.ts",
+    "src/index.test.ts",
+    "README.md"
+  ],
+  "files": [
+    {
+      "path": "src/billing.ts",
+      "status": "added",
+      "content": "export function total(amount: number): number {\n  return amount;\n}\n"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "pnpm-lock.yaml",
+    "packages/web/package.json",
+    "packages/web/src/index.ts"
+  ],
+  "files": [
+    {
+      "path": "packages/web/package.json",
+      "status": "modified",
+      "patch": "@@ -4,6 +4,7 @@\n   \"dependencies\": {\n     \"react\": \"^18.2.0\",\n+    \"clsx\": \"^2.1.0\"\n   }\n"
+    }
+  ]
+}

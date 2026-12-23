@@ -1,0 +1,15 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "openapi.yaml",
+    "README.md",
+    "src/index.ts"
+  ],
+  "files": [
+    {
+      "path": "openapi.yaml",
+      "status": "modified",
+      "patch": "@@ -8,6 +8,10 @@ paths:\n   /users:\n     get:\n       summary: List users\n+  /invoices:\n+    get:\n+      summary: List invoices\n"
+    }
+  ]
+}

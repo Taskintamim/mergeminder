@@ -1,0 +1,14 @@
+{
+  "repositoryFiles": [
+    "manage.py",
+    "users/models.py",
+    "users/migrations/0001_initial.py"
+  ],
+  "files": [
+    {
+      "path": "users/models.py",
+      "status": "modified",
+      "patch": "@@ -4,3 +4,4 @@ class User(models.Model):\n     email = models.EmailField()\n+    name = models.CharField(max_length=255)\n"
+    }
+  ]
+}

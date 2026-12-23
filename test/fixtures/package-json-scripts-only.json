@@ -1,0 +1,14 @@
+{
+  "repositoryFiles": [
+    "package.json",
+    "package-lock.json"
+  ],
+  "files": [
+    {
+      "path": "package.json",
+      "status": "modified",
+      "previousContent": "{\n  \"name\": \"demo\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  },\n  \"dependencies\": {\n    \"left-pad\": \"1.3.0\"\n  }\n}\n",
+      "content": "{\n  \"name\": \"demo\",\n  \"scripts\": {\n    \"test\": \"node --test\",\n    \"lint\": \"eslint .\"\n  },\n  \"dependencies\": {\n    \"left-pad\": \"1.3.0\"\n  }\n}\n"
+    }
+  ]
+}
