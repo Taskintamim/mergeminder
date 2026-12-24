@@ -6,6 +6,8 @@ MergeMinder is a deterministic GitHub Action that inspects a pull request for su
 
 The current Action runs five path- and patch-based checks. It does not send repository contents to an AI model.
 
+Advisory mode is the default: findings are warnings, and the workflow can still succeed. Optional enforcement is available through configuration.
+
 ## Problem and solution
 
 Pull requests often change production code, schema, dependencies, or public contracts without the files that make that change usable later. A reviewer then has to notice the gap by hand: a new module with no test file, a new environment variable with no example entry, a schema edit with no migration, a dependency bump with no lockfile update, or a public API change with no documentation update.
@@ -16,7 +18,7 @@ Use MergeMinder as a review aid. A related test file, example entry, migration, 
 
 ## Deterministic checks
 
-Every finding includes a check ID, analyzer severity, explanation, and evidence paths. Analyzer severity is `error` or `warning`. GitHub Actions still posts every finding as a **warning** annotation. Severity is recorded in the summary table; it does not fail the workflow.
+Every finding includes a check ID, analyzer severity, confidence, explanation, evidence paths, and a suggested action. Analyzer severity is `error`, `warning`, or `info`. In the default advisory mode, GitHub Actions posts every finding as a **warning** annotation. Confidence describes how strongly the available paths and patches support the finding. It is not a guarantee, and a matching test filename does not prove behavioral coverage.
 
 ### `missing-tests`
 
@@ -177,6 +179,37 @@ The `github-token` input is optional and defaults to `${{ github.token }}`. The 
 
 This repository's own workflow uses the same SHA, the same read-only permissions, and no checkout or install step.
 
+The published pin above is the currently documented release commit. Later unreleased work on `main` is not that pin. After a new release, consumers should update the SHA.
+
+### Configuration
+
+If `.mergeminder.yml` is present on the **base** branch, MergeMinder loads it. Missing configuration keeps the current defaults. See [docs/configuration.md](docs/configuration.md).
+
+```yaml
+version: 1
+mode: advisory
+checks:
+  missing-docs: false
+exclude:
+  - legacy/**
+```
+
+### Local CLI
+
+```bash
+npm ci
+npm run build
+node dist/src/cli.js check --base origin/main --format text
+node dist/src/cli.js check --format json
+node dist/src/cli.js check --format sarif
+```
+
+`npx mergeminder check` is the intended CLI entry after the package is published to npm. npm publication has not been verified.
+
+### Runners
+
+The Action uses `node24`. GitHub-hosted runners that support `runs.using: node24` can run it without a separate Node setup. Self-hosted runners must use a runner version that supports Node.js 24 Actions.
+
 ## GitHub permissions and security
 
 MergeMinder needs:
@@ -207,7 +240,7 @@ Findings do **not** fail the pull request.
 | Analyzer | Each finding has severity `error` or `warning` |
 | GitHub Actions annotation | Every finding and every coverage issue is posted as a **warning** |
 | Workflow result | Success is still possible when findings exist |
-| Action failure | Only when MergeMinder cannot complete analysis |
+| Action failure | When MergeMinder cannot complete analysis, configuration is invalid, or enforcement is enabled and findings exist |
 
 A green check means the Action finished. It does not mean MergeMinder found nothing. Read the annotations and the job summary. If coverage was incomplete, the summary states that checks are not confirmed as passed.
 
@@ -295,8 +328,10 @@ Useful scripts:
 | Command | Purpose |
 | --- | --- |
 | `npm test` | Compile and run unit tests |
+| `npm run typecheck` | Typecheck without emitting files |
 | `npm run build` | Compile TypeScript and bundle the Action to `dist/index.js` |
 | `npm run bundle` | Rebuild only the bundled Action entry |
+| `npm run check` | Typecheck, test, and build |
 
 After changing Action or analyzer source, run `npm run build` so `dist/index.js` stays in sync with `src/`. The committed Action entry is `dist/index.js`; other `dist/` output is ignored except that bundle.
 
@@ -343,8 +378,16 @@ Other website scripts: `npm run lint` runs Oxlint. The website is a separate npm
 ├── test/                      # Unit tests and analyzer fixtures
 ├── .github/workflows/
 │   └── mergeminder.yml        # This repository's pull request workflow
-└── website/                   # Documentation and sample-report website
+├── website/                   # Documentation and sample-report website
+├── docs/                      # Configuration and release notes
+├── CONTRIBUTING.md
+├── CHANGELOG.md
+└── SECURITY.md
 ```
+
+## License
+
+No `LICENSE` file is present. `package.json` currently marks the package as `UNLICENSED`. Choosing and publishing a license is an outstanding owner decision.
 
 ## Contributing
 

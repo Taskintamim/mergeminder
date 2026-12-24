@@ -45,8 +45,13 @@ function pythonTestCandidates(filePath: string, packageRoot: string): string[] {
   ];
 }
 
-function looselyRelatedTest(productionPath: string, testPath: string, packageRoot: string): boolean {
-  if (!pathInRoot(testPath, packageRoot) || !isTestFile(testPath)) {
+function looselyRelatedTest(
+  productionPath: string,
+  testPath: string,
+  packageRoot: string,
+  extraPatterns: string[] = [],
+): boolean {
+  if (!pathInRoot(testPath, packageRoot) || !isTestFile(testPath, extraPatterns)) {
     return false;
   }
 
@@ -57,10 +62,29 @@ function looselyRelatedTest(productionPath: string, testPath: string, packageRoo
     .replace(/^test_/, "")
     .replace(/_test$/, "");
 
-  return testStem === productionStem;
+  if (testStem === productionStem) {
+    return true;
+  }
+
+  return extraPatterns.length > 0 && testPath.includes(productionStem);
 }
 
-export function findRelatedTests(productionPath: string, existingPaths: Set<string>): string[] {
+export function indexTestPaths(existingPaths: Iterable<string>, extraPatterns: string[] = []): string[] {
+  const tests: string[] = [];
+  for (const path of existingPaths) {
+    if (isTestFile(path, extraPatterns)) {
+      tests.push(path);
+    }
+  }
+  return tests;
+}
+
+export function findRelatedTests(
+  productionPath: string,
+  existingPaths: Set<string>,
+  extraPatterns: string[] = [],
+  indexedTests?: string[],
+): string[] {
   const packageRoot = findPackageRoot(productionPath, existingPaths);
   const candidates = isPythonFile(productionPath)
     ? pythonTestCandidates(productionPath, packageRoot)
@@ -75,8 +99,9 @@ export function findRelatedTests(productionPath: string, existingPaths: Set<stri
     }
   }
 
-  for (const existing of existingPaths) {
-    if (looselyRelatedTest(productionPath, existing, packageRoot)) {
+  const scan = indexedTests ?? existingPaths;
+  for (const existing of scan) {
+    if (looselyRelatedTest(productionPath, existing, packageRoot, extraPatterns)) {
       matches.add(existing);
     }
   }

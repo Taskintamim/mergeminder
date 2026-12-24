@@ -65,6 +65,9 @@ function createGitHub(overrides: Partial<GitHubDataSource> = {}): GitHubDataSour
         paths: ["package.json", "README.md"],
       };
     },
+    async getFileContent() {
+      return undefined;
+    },
     ...overrides,
   };
 }
@@ -80,7 +83,7 @@ describe("mapPullRequestFiles", () => {
       },
     ]);
 
-    assert.deepEqual(mapped, [
+    assert.deepEqual(mapped.files, [
       {
         path: "src/invoice.ts",
         previousPath: "src/billing.ts",
@@ -92,8 +95,8 @@ describe("mapPullRequestFiles", () => {
 
   it("keeps files whose patches are missing", () => {
     const mapped = mapPullRequestFiles([{ filename: "src/config.ts", status: "modified" }]);
-    assert.equal(mapped[0]?.path, "src/config.ts");
-    assert.equal(mapped[0]?.patch, undefined);
+    assert.equal(mapped.files[0]?.path, "src/config.ts");
+    assert.equal(mapped.files[0]?.patch, undefined);
   });
 
   it("maps added, modified, removed, copied, and changed statuses", () => {
@@ -106,7 +109,7 @@ describe("mapPullRequestFiles", () => {
     ]);
 
     assert.deepEqual(
-      mapped.map((file) => [file.path, file.status]),
+      mapped.files.map((file) => [file.path, file.status]),
       [
         ["added.ts", "added"],
         ["modified.ts", "modified"],
@@ -171,6 +174,11 @@ describe("createGitHubDataSource", () => {
                 ],
               },
             };
+          },
+        },
+        repos: {
+          async getContent() {
+            return { data: { type: "file", encoding: "utf8", content: "" } };
           },
         },
       },
@@ -251,6 +259,66 @@ describe("collectAnalysisInput", () => {
     assert.deepEqual(collected.files[0], { path: "src/config.ts", status: "modified" });
   });
 
+  it("reads environment example contents from the base branch", async () => {
+    const collected = await collectAnalysisInput(
+      createGitHub({
+        async getRepositoryTree() {
+          return { truncated: false, paths: ["package.json", ".env.example"] };
+        },
+        async getFileContent(_owner, _repo, path) {
+          if (path === ".env.example") {
+            return "PORT=3000\n";
+          }
+          return undefined;
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 3 },
+    );
+
+    assert.equal(collected.exampleFileContents[".env.example"], "PORT=3000\n");
+  });
+
+  it("reports incomplete coverage when more than 20 environment example files exist", async () => {
+    const examplePaths = Array.from({ length: 21 }, (_, index) => `pkg${index}/.env.example`);
+    const collected = await collectAnalysisInput(
+      createGitHub({
+        async getRepositoryTree() {
+          return { truncated: false, paths: ["package.json", ...examplePaths] };
+        },
+        async getFileContent(_owner, _repo, path) {
+          return path.endsWith(".env.example") ? "PORT=3000\n" : undefined;
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 3 },
+    );
+
+    assert.equal(Object.keys(collected.exampleFileContents).length, 20);
+    assert.equal(collected.coverageIssues.some((issue) => issue.code === "unreadable-example-files"), true);
+    assert.deepEqual(
+      collected.coverageIssues.find((issue) => issue.code === "unreadable-example-files")?.paths,
+      ["pkg9/.env.example"],
+    );
+  });
+
+  it("loads configuration from the base branch SHA", async () => {
+    const refs: string[] = [];
+    await collectAnalysisInput(
+      createGitHub({
+        async getPullRequest() {
+          return { headSha: "fork-head", baseSha: "base-sha", changedFiles: 1 };
+        },
+        async getFileContent(_owner, _repo, path, ref) {
+          refs.push(`${path}@${ref}`);
+          return path === ".mergeminder.yml" ? "mode: advisory\n" : undefined;
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 11 },
+    );
+
+    assert.equal(refs.includes(".mergeminder.yml@base-sha"), true);
+    assert.equal(refs.includes(".mergeminder.yml@fork-head"), false);
+  });
+
   it("reports incomplete coverage when the pull request file list is capped", async () => {
     const collected = await collectAnalysisInput(
       createGitHub({
@@ -320,6 +388,48 @@ describe("runMergeMinder", () => {
       /GitHub API unavailable/,
     );
   });
+
+  it("rejects an unsafe config path", async () => {
+    await assert.rejects(
+      () =>
+        runMergeMinder(
+          createGitHub(),
+          { owner: "acme", repo: "demo", pullNumber: 2, configPath: "../.mergeminder.yml" },
+          createRuntime(),
+        ),
+      /Unsafe config-path/,
+    );
+  });
+
+  it("fails clearly on invalid configuration", async () => {
+    await assert.rejects(
+      () =>
+        runMergeMinder(
+          createGitHub({
+            async getFileContent(_owner, _repo, path) {
+              return path === ".mergeminder.yml" ? "checks: []\n" : undefined;
+            },
+          }),
+          { owner: "acme", repo: "demo", pullNumber: 2 },
+          createRuntime(),
+        ),
+      /checks must be an object/,
+    );
+  });
+
+  it("fails the run in enforcement mode when findings exist", async () => {
+    const runtime = createRuntime();
+    await runMergeMinder(
+      createGitHub({
+        async getFileContent(_owner, _repo, path) {
+          return path === ".mergeminder.yml" ? "mode: enforce\n" : undefined;
+        },
+      }),
+      { owner: "acme", repo: "demo", pullNumber: 5 },
+      runtime,
+    );
+    assert.equal(runtime.failures.length, 1);
+  });
 });
 
 describe("renderSummary", () => {
@@ -337,6 +447,9 @@ describe("renderSummary", () => {
           severity: "error",
           message: "See [click](https://evil.example) and <script>alert(1)</script>\nnext",
           evidence: ["src/`inject`.ts", "docs/a|b.md", "![x](https://evil.example/x.png)"],
+          title: "Missing related test file",
+          remediation: "Add a test.",
+          confidence: "high",
         },
       ],
       [
@@ -361,7 +474,15 @@ describe("renderSummary", () => {
   it("truncates summaries that exceed GitHub's 1 MiB limit", () => {
     const huge = "a".repeat(MAX_SUMMARY_BYTES);
     const markdown = renderSummary(
-      [{ checkId: "missing-docs", severity: "warning", message: huge, evidence: ["README.md"] }],
+      [{
+        checkId: "missing-docs",
+        severity: "warning",
+        message: huge,
+        evidence: ["README.md"],
+        title: "Missing documentation update",
+        remediation: "Update the README.",
+        confidence: "medium",
+      }],
       [],
     );
 

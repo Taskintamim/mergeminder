@@ -5,8 +5,18 @@ import type { CoverageIssue } from "./types.js";
 export const MAX_SUMMARY_BYTES = 1024 * 1024;
 const TRUNCATION_NOTICE = "\n\nSummary truncated to stay within GitHub's 1 MiB job summary limit.\n";
 
-export function renderSummary(findings: Finding[], coverageIssues: CoverageIssue[]): string {
+export function renderSummary(
+  findings: Finding[],
+  coverageIssues: CoverageIssue[],
+  mode: "advisory" | "enforce" = "advisory",
+): string {
   const lines = ["## MergeMinder", "", "Don't miss what your PR needs.", ""];
+  lines.push(
+    mode === "enforce"
+      ? "Mode: enforce. Findings fail this check."
+      : "Mode: advisory. Findings are warnings and do not fail this check by default.",
+    "",
+  );
 
   if (coverageIssues.length > 0) {
     lines.push("### Coverage", "");
@@ -33,17 +43,19 @@ export function renderSummary(findings: Finding[], coverageIssues: CoverageIssue
   }
 
   lines.push(`### Findings (${findings.length})`, "");
-  lines.push("| Check | Severity | Explanation | Evidence |");
-  lines.push("| --- | --- | --- | --- |");
+  lines.push("| Check | Severity | Confidence | Explanation | Evidence | Suggested action |");
+  lines.push("| --- | --- | --- | --- | --- | --- |");
 
   for (const finding of findings) {
     lines.push(
-      `| ${escapeMarkdown(finding.checkId)} | ${escapeMarkdown(finding.severity)} | ${escapeMarkdown(finding.message)} | ${finding.evidence
+      `| ${escapeMarkdown(finding.checkId)} | ${escapeMarkdown(finding.severity)} | ${escapeMarkdown(finding.confidence)} | ${escapeMarkdown(finding.message)} | ${finding.evidence
         .map((path) => escapeMarkdown(path))
-        .join(", ")} |`,
+        .join(", ")} | ${escapeMarkdown(finding.remediation)} |`,
     );
   }
 
+  lines.push("");
+  lines.push("Confidence describes how strongly the available paths and patches support the finding. It is not a guarantee.");
   lines.push("");
   return truncateUtf8(lines.join("\n"), MAX_SUMMARY_BYTES, TRUNCATION_NOTICE);
 }

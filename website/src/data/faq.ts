@@ -7,7 +7,7 @@ export const FAQ_ITEMS = [
   {
     question: "Will a finding fail my pull request?",
     answer:
-      "No. Findings are written to the job summary and posted as GitHub warning annotations. The workflow can still succeed. A green check does not mean MergeMinder found nothing.",
+      "Not by default. Findings are written to the job summary and posted as GitHub warning annotations. Optional enforcement can fail the check. A green check does not mean MergeMinder found nothing.",
   },
   {
     question: "What is the difference between severity and a warning?",
@@ -38,5 +38,10 @@ export const FAQ_ITEMS = [
     question: "What happens if GitHub omits a patch?",
     answer:
       "Content-based checks may be incomplete. MergeMinder reports incomplete coverage instead of claiming that every check passed.",
+  },
+  {
+    question: "Can I configure the checks?",
+    answer:
+      "Yes. Add .mergeminder.yml on the base branch to enable or disable checks, change severity, set custom test patterns or environment example paths, and exclude files. Invalid configuration fails with a clear error.",
   },
 ] as const;

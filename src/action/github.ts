@@ -28,7 +28,29 @@ interface GitHubOctokit {
         };
       }>;
     };
+    repos: {
+      getContent: (params: {
+        owner: string;
+        repo: string;
+        path: string;
+        ref: string;
+      }) => Promise<{
+        data:
+          | { type?: string; encoding?: string; content?: string }
+          | Array<{ type?: string }>;
+      }>;
+    };
   };
+}
+
+function decodeContent(data: { encoding?: string; content?: string }): string | undefined {
+  if (!data.content) {
+    return undefined;
+  }
+  if (data.encoding === "base64") {
+    return Buffer.from(data.content.replace(/\n/g, ""), "base64").toString("utf8");
+  }
+  return data.content;
 }
 
 export function createGitHubDataSource(octokit: GitHubOctokit): GitHubDataSource {
@@ -81,6 +103,22 @@ export function createGitHubDataSource(octokit: GitHubOctokit): GitHubDataSource
           .filter((entry) => entry.type === "blob" && typeof entry.path === "string")
           .map((entry) => entry.path as string),
       };
+    },
+
+    async getFileContent(owner, repo, path, ref): Promise<string | undefined> {
+      try {
+        const response = await octokit.rest.repos.getContent({ owner, repo, path, ref });
+        if (Array.isArray(response.data) || response.data.type === "dir") {
+          return undefined;
+        }
+        return decodeContent(response.data);
+      } catch (error) {
+        const status = error && typeof error === "object" && "status" in error ? Number(error.status) : undefined;
+        if (status === 404) {
+          return undefined;
+        }
+        throw error;
+      }
     },
   };
 }

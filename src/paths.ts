@@ -43,6 +43,28 @@ export function isIgnoredPath(filePath: string): boolean {
   );
 }
 
+export function isUnsafePath(filePath: string): boolean {
+  const normalized = normalizePath(filePath);
+  return (
+    normalized.length === 0 ||
+    normalized.includes("\0") ||
+    normalized.startsWith("/") ||
+    normalized.split("/").includes("..")
+  );
+}
+
+export function isGeneratedOrAuxiliarySource(filePath: string): boolean {
+  const normalized = normalizePath(filePath);
+  const name = basename(normalized).toLowerCase();
+  return (
+    /\.(?:stories|story)\.[cm]?[jt]sx?$/.test(name) ||
+    /\.generated\./.test(name) ||
+    /\.gen\.[cm]?[jt]sx?$/.test(name) ||
+    /\.min\.[cm]?js$/.test(name) ||
+    /(^|\/)(__generated__|generated|__mocks__|fixtures?)\//.test(normalized)
+  );
+}
+
 export function isJsTsFile(filePath: string): boolean {
   return JS_TS_EXT.test(filePath) && !filePath.endsWith(".d.ts");
 }
@@ -51,7 +73,7 @@ export function isPythonFile(filePath: string): boolean {
   return filePath.endsWith(".py");
 }
 
-export function isTestFile(filePath: string): boolean {
+export function isTestFile(filePath: string, extraPatterns: string[] = []): boolean {
   const normalized = normalizePath(filePath);
   const name = basename(normalized);
 
@@ -64,7 +86,10 @@ export function isTestFile(filePath: string): boolean {
   if (isPythonFile(normalized) && (/^test_.*\.py$/.test(name) || /_test\.py$/.test(name) || name === "conftest.py")) {
     return true;
   }
-  return false;
+  return extraPatterns.some((pattern) => {
+    const escaped = pattern.replace(/[|\\{}()[\]^$+?.]/g, "\\$&").replace(/\*\*/g, ":::").replace(/\*/g, "[^/]*").replace(/:::/g, ".*");
+    return new RegExp(`^${escaped}$`).test(normalized);
+  });
 }
 
 export function isConfigFile(filePath: string): boolean {
@@ -81,9 +106,14 @@ export function isConfigFile(filePath: string): boolean {
   );
 }
 
-export function isProductionSource(filePath: string): boolean {
+export function isProductionSource(filePath: string, extraTestPatterns: string[] = []): boolean {
   const normalized = normalizePath(filePath);
-  if (isIgnoredPath(normalized) || isTestFile(normalized) || isConfigFile(normalized)) {
+  if (
+    isIgnoredPath(normalized) ||
+    isGeneratedOrAuxiliarySource(normalized) ||
+    isTestFile(normalized, extraTestPatterns) ||
+    isConfigFile(normalized)
+  ) {
     return false;
   }
   if (normalized.endsWith(".d.ts") || basename(normalized) === "__init__.py") {
@@ -92,16 +122,20 @@ export function isProductionSource(filePath: string): boolean {
   return isJsTsFile(normalized) || isPythonFile(normalized);
 }
 
-export function isEnvExampleFile(filePath: string): boolean {
-  const name = basename(filePath).toLowerCase();
-  return (
+export function isEnvExampleFile(filePath: string, extraNames: string[] = []): boolean {
+  const normalized = normalizePath(filePath);
+  const name = basename(normalized).toLowerCase();
+  if (
     name === ".env.example" ||
     name === ".env.sample" ||
     name === ".env.template" ||
     name === ".env.defaults" ||
     name === "example.env" ||
     name === "env.example"
-  );
+  ) {
+    return true;
+  }
+  return extraNames.some((candidate) => normalizePath(candidate).toLowerCase() === normalized.toLowerCase());
 }
 
 export function isDocsFile(filePath: string): boolean {

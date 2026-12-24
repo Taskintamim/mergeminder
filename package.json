@@ -11,10 +11,15 @@
       "import": "./dist/src/index.js"
     }
   },
+  "bin": {
+    "mergeminder": "./dist/src/cli.js"
+  },
   "scripts": {
     "bundle": "ncc build dist/src/action/main.js -o dist/ncc --no-cache && node --input-type=module -e \"import { copyFileSync, mkdirSync } from 'node:fs'; mkdirSync('dist', { recursive: true }); copyFileSync('dist/ncc/index.js', 'dist/index.js');\"",
     "build": "tsc && npm run bundle",
-    "test": "tsc && node --test dist/test/*.test.js"
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && node --test dist/test/*.test.js",
+    "check": "npm run typecheck && npm test && npm run build"
   },
   "engines": {
     "node": ">=20"
@@ -28,6 +33,7 @@
   },
   "dependencies": {
     "@actions/core": "^3.0.1",
-    "@actions/github": "^9.1.1"
+    "@actions/github": "^9.1.1",
+    "yaml": "^2.9.1"
   }
 }

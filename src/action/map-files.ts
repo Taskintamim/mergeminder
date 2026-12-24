@@ -1,3 +1,4 @@
+import { isUnsafePath, normalizePath } from "../paths.js";
 import type { ChangedFile, FileStatus } from "../types.js";
 import type { PullRequestFile } from "./types.js";
 
@@ -20,8 +21,12 @@ function mapStatus(status: string): FileStatus | undefined {
   }
 }
 
-export function mapPullRequestFiles(files: PullRequestFile[]): ChangedFile[] {
+export function mapPullRequestFiles(files: PullRequestFile[]): {
+  files: ChangedFile[];
+  unsafePaths: string[];
+} {
   const mapped: ChangedFile[] = [];
+  const unsafePaths: string[] = [];
 
   for (const file of files) {
     const status = mapStatus(file.status);
@@ -29,13 +34,20 @@ export function mapPullRequestFiles(files: PullRequestFile[]): ChangedFile[] {
       continue;
     }
 
+    const path = normalizePath(file.filename ?? "");
+    const previousPath = file.previous_filename ? normalizePath(file.previous_filename) : undefined;
+    if (isUnsafePath(path) || (previousPath && isUnsafePath(previousPath))) {
+      unsafePaths.push(file.filename || previousPath || "(empty path)");
+      continue;
+    }
+
     const changed: ChangedFile = {
-      path: file.filename,
+      path,
       status,
     };
 
-    if (file.previous_filename) {
-      changed.previousPath = file.previous_filename;
+    if (previousPath) {
+      changed.previousPath = previousPath;
     }
     if (file.patch) {
       changed.patch = file.patch;
@@ -44,7 +56,7 @@ export function mapPullRequestFiles(files: PullRequestFile[]): ChangedFile[] {
     mapped.push(changed);
   }
 
-  return mapped;
+  return { files: mapped, unsafePaths };
 }
 
 export function filesMissingPatches(files: ChangedFile[]): string[] {

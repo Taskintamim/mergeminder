@@ -1,3 +1,5 @@
+import { addedLines, hasTextualChangeData, removedLines } from "../diff.js";
+import { createFinding, pushFinding } from "../findings.js";
 import {
   basename,
   dirname,
@@ -7,7 +9,7 @@ import {
   joinPath,
   pathInRoot,
 } from "../paths.js";
-import type { AnalysisContext, Check, Finding } from "../types.js";
+import type { AnalysisContext, Check, Finding, NormalizedChangedFile } from "../types.js";
 
 function hasDjangoMigrationsLayout(filePath: string, existingPaths: Set<string>): boolean {
   const appDir = dirname(filePath);
@@ -50,10 +52,63 @@ function isSchemaChange(filePath: string, context: AnalysisContext): boolean {
   return false;
 }
 
-export const missingMigrationsCheck: Check = (context) => {
-  const schemaFiles = context.files.filter(
-    (file) => file.status !== "removed" && isSchemaChange(file.path, context),
+function isCommentOrBlank(line: string): boolean {
+  const trimmed = line.trim();
+  return (
+    trimmed.length === 0 ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("#") ||
+    trimmed.startsWith("--") ||
+    trimmed.startsWith("*") ||
+    trimmed.startsWith("/*") ||
+    trimmed.startsWith("*/")
   );
+}
+
+function hasMeaningfulSchemaEdit(file: NormalizedChangedFile): boolean | undefined {
+  if (!hasTextualChangeData(file)) {
+    return undefined;
+  }
+  const lines = [...addedLines(file), ...removedLines(file)];
+  if (lines.length === 0) {
+    return file.status === "added" || file.status === "renamed";
+  }
+  return lines.some((line) => !isCommentOrBlank(line));
+}
+
+export const missingMigrationsCheck: Check = (context) => {
+  const schemaFiles: NormalizedChangedFile[] = [];
+  for (const file of context.files) {
+    if (file.status === "removed") {
+      continue;
+    }
+    if (!isSchemaChange(file.path, context)) {
+      const name = basename(file.path);
+      if (
+        !context.hasRepositoryIndex &&
+        (name === "models.py" || /(^|\/)models\/[^/]+\.py$/.test(file.path))
+      ) {
+        context.incomplete.push({
+          checkId: "missing-migrations",
+          message: `Could not confirm whether ${file.path} requires a migration because the repository inventory was unavailable.`,
+          evidence: [file.path],
+        });
+      }
+      continue;
+    }
+    const meaningful = hasMeaningfulSchemaEdit(file);
+    if (meaningful === undefined) {
+      context.incomplete.push({
+        checkId: "missing-migrations",
+        message: `Could not confirm whether ${file.path} contains a schema change because no patch or file contents were available.`,
+        evidence: [file.path],
+      });
+      continue;
+    }
+    if (meaningful) {
+      schemaFiles.push(file);
+    }
+  }
 
   if (schemaFiles.length === 0) {
     return [];
@@ -77,12 +132,19 @@ export const missingMigrationsCheck: Check = (context) => {
       continue;
     }
 
-    findings.push({
-      checkId: "missing-migrations",
-      severity: "error",
-      message: `Database schema files changed without a corresponding migration file in this pull request.`,
-      evidence: [...paths].sort(),
-    });
+    pushFinding(
+      findings,
+      createFinding(context, {
+        checkId: "missing-migrations",
+        severity: "error",
+        title: "Missing database migration",
+        message: `Database schema files changed without a corresponding migration file in this pull request.`,
+        evidence: [...paths].sort(),
+        remediation:
+          "Add the migration file that belongs with this schema change, or disable missing-migrations for projects that intentionally apply schema changes without migrations.",
+        confidence: "medium",
+      }),
+    );
   }
 
   return findings;

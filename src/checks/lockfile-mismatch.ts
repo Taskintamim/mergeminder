@@ -1,4 +1,5 @@
 import { manifestTouchesDependencies } from "../diff.js";
+import { createFinding, pushFinding } from "../findings.js";
 import {
   ancestorDirs,
   basename,
@@ -63,6 +64,22 @@ export const lockfileMismatchCheck: Check = (context) => {
 
     const lockfiles = findExistingLockfiles(file.path, context);
     if (lockfiles.length === 0) {
+      if (!context.hasRepositoryIndex) {
+        context.incomplete.push({
+          checkId: "lockfile-mismatch",
+          message: `Could not confirm whether ${file.path} has a corresponding lockfile because the repository inventory was unavailable.`,
+          evidence: [file.path],
+        });
+      }
+      continue;
+    }
+
+    if (touchesDependencies === undefined) {
+      context.incomplete.push({
+        checkId: "lockfile-mismatch",
+        message: `Could not confirm whether ${file.path} changed dependencies because no patch or file contents were available.`,
+        evidence: [file.path, ...lockfiles],
+      });
       continue;
     }
 
@@ -74,17 +91,18 @@ export const lockfileMismatchCheck: Check = (context) => {
       continue;
     }
 
-    const reason =
-      touchesDependencies === undefined
-        ? `Dependency manifest ${file.path} changed, but corresponding lockfile ${lockfiles.join(", ")} was not updated.`
-        : `Dependency changes in ${file.path} were not accompanied by an update to ${lockfiles.join(", ")}.`;
-
-    findings.push({
-      checkId: "lockfile-mismatch",
-      severity: "error",
-      message: reason,
-      evidence: [file.path, ...lockfiles],
-    });
+    pushFinding(
+      findings,
+      createFinding(context, {
+        checkId: "lockfile-mismatch",
+        severity: "error",
+        title: "Lockfile not updated",
+        message: `Dependency changes in ${file.path} were not accompanied by an update to ${lockfiles.join(", ")}.`,
+        evidence: [file.path, ...lockfiles],
+        remediation: `Update ${lockfiles.join(" or ")} in the same pull request after changing dependencies in ${file.path}.`,
+        confidence: "high",
+      }),
+    );
   }
 
   return findings;

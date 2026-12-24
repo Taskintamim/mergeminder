@@ -15,7 +15,7 @@ import { CopyButton } from "./components/CopyButton";
 import { ProductDemo } from "./components/ProductDemo";
 import { Workflow } from "./components/Workflow";
 import { FAQ_ITEMS } from "./data/faq";
-import { INSTALL_YAML, REPO_URL } from "./data/site";
+import { CONFIG_DOCS_URL, CONFIG_YAML, INSTALL_YAML, ISSUES_URL, REPO_URL } from "./data/site";
 import { useReveal } from "./hooks/useReveal";
 
 function RevealSection({
@@ -169,6 +169,42 @@ export default function App() {
           </div>
         </RevealSection>
 
+        <RevealSection id="configuration">
+          <div className="wrap install-grid">
+            <div>
+              <p className="section-kicker">Configuration</p>
+              <h2>Keep the defaults, or document your layout</h2>
+              <p className="lede">
+                MergeMinder reads <code>.mergeminder.yml</code> from the base branch. Missing
+                configuration keeps advisory mode and all five checks. Invalid configuration fails
+                with a clear error.
+              </p>
+              <p className="limit">
+                Use configuration to disable a check, set custom test patterns, add environment
+                example paths, or exclude generated directories. Confidence levels describe the
+                available evidence; they are not a guarantee.
+              </p>
+              <p>
+                <a href={CONFIG_DOCS_URL} target="_blank" rel="noreferrer">
+                  Read the configuration reference
+                </a>
+              </p>
+            </div>
+            <div className="code-block">
+              <div className="code-toolbar">
+                <span>
+                  <Terminal size={15} strokeWidth={1.75} aria-hidden="true" />
+                  .mergeminder.yml
+                </span>
+                <CopyButton value={CONFIG_YAML} label="Copy YAML" />
+              </div>
+              <pre>
+                <code>{CONFIG_YAML}</code>
+              </pre>
+            </div>
+          </div>
+        </RevealSection>
+
         <RevealSection id="documentation">
           <div className="wrap docs-grid">
             <div>
@@ -209,8 +245,9 @@ export default function App() {
                   Workflow result
                 </dt>
                 <dd>
-                  The Action fails only when analysis cannot complete, such as a GitHub API error. A
-                  successful run can still include findings.
+                  The Action fails when analysis cannot complete, configuration is invalid, or
+                  optional enforcement is enabled. A successful advisory run can still include
+                  findings.
                 </dd>
               </div>
             </dl>
@@ -262,10 +299,15 @@ export default function App() {
               <h2>Review the Action on GitHub</h2>
               <p>Inspect the source, pin the published SHA, and run MergeMinder on the next pull request.</p>
             </div>
-            <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noreferrer">
-              <GitHubMark />
-              Open repository
-            </a>
+            <div className="hero-actions">
+              <a className="btn btn-primary" href={REPO_URL} target="_blank" rel="noreferrer">
+                <GitHubMark />
+                Open repository
+              </a>
+              <a className="btn btn-secondary" href={ISSUES_URL} target="_blank" rel="noreferrer">
+                Report an issue
+              </a>
+            </div>
           </div>
         </section>
       </main>

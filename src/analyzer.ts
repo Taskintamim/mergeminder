@@ -1,18 +1,8 @@
-import { lockfileMismatchCheck } from "./checks/lockfile-mismatch.js";
-import { missingDocsCheck } from "./checks/missing-docs.js";
-import { missingEnvExampleCheck } from "./checks/missing-env-example.js";
-import { missingMigrationsCheck } from "./checks/missing-migrations.js";
-import { missingTestsCheck } from "./checks/missing-tests.js";
 import { buildContext } from "./context.js";
+import { RULES } from "./rules.js";
 import type { AnalysisInput, AnalysisResult, Check, Finding } from "./types.js";
 
-export const CHECKS: Check[] = [
-  missingTestsCheck,
-  missingEnvExampleCheck,
-  missingMigrationsCheck,
-  lockfileMismatchCheck,
-  missingDocsCheck,
-];
+export const CHECKS: Check[] = RULES.map((rule) => rule.run);
 
 function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort((left, right) => {
@@ -26,6 +16,9 @@ function sortFindings(findings: Finding[]): Finding[] {
 
 export function analyze(input: AnalysisInput): AnalysisResult {
   const context = buildContext(input);
-  const findings = CHECKS.flatMap((check) => check(context));
-  return { findings: sortFindings(findings) };
+  const findings = RULES.flatMap((rule) => rule.run(context));
+  return {
+    findings: sortFindings(findings),
+    incomplete: context.incomplete,
+  };
 }

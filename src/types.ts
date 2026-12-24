@@ -2,6 +2,17 @@ export type FileStatus = "added" | "modified" | "removed" | "renamed";
 
 export type Severity = "error" | "warning" | "info";
 
+export type Confidence = "high" | "medium" | "low";
+
+export type CheckId =
+  | "missing-tests"
+  | "missing-env-example"
+  | "missing-migrations"
+  | "lockfile-mismatch"
+  | "missing-docs";
+
+export type EnforcementMode = "advisory" | "enforce";
+
 export interface ChangedFile {
   path: string;
   previousPath?: string;
@@ -14,6 +25,30 @@ export interface ChangedFile {
   previousContent?: string;
 }
 
+export interface CheckConfig {
+  enabled: boolean;
+  severity?: Severity;
+}
+
+export interface PackageRule {
+  exclude?: string[];
+  checks?: Partial<Record<CheckId, CheckConfig>>;
+}
+
+export interface MergeMinderConfig {
+  version: 1;
+  mode: EnforcementMode;
+  checks: Record<CheckId, CheckConfig>;
+  tests: {
+    patterns: string[];
+  };
+  env: {
+    exampleFiles: string[];
+  };
+  exclude: string[];
+  packages: Record<string, PackageRule>;
+}
+
 export interface AnalysisInput {
   files: ChangedFile[];
   /**
@@ -22,6 +57,12 @@ export interface AnalysisInput {
    * and skip cases that would otherwise require unsupported assumptions.
    */
   repositoryFiles?: string[];
+  /**
+   * Contents of environment example files already present in the repository.
+   * Used to avoid flagging keys that are already documented.
+   */
+  exampleFileContents?: Record<string, string>;
+  config?: MergeMinderConfig;
 }
 
 export interface Finding {
@@ -29,10 +70,20 @@ export interface Finding {
   severity: Severity;
   message: string;
   evidence: string[];
+  title: string;
+  remediation: string;
+  confidence: Confidence;
+}
+
+export interface IncompleteCheck {
+  checkId: CheckId | "inventory";
+  message: string;
+  evidence: string[];
 }
 
 export interface AnalysisResult {
   findings: Finding[];
+  incomplete: IncompleteCheck[];
 }
 
 export interface NormalizedChangedFile {
@@ -50,6 +101,9 @@ export interface AnalysisContext {
   changedPaths: Set<string>;
   existingPaths: Set<string>;
   hasRepositoryIndex: boolean;
+  exampleFileContents: Record<string, string>;
+  config: MergeMinderConfig;
+  incomplete: IncompleteCheck[];
 }
 
 export type Check = (context: AnalysisContext) => Finding[];

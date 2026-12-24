@@ -54,7 +54,10 @@ describe("analyze", () => {
   });
 
   it("flags a new environment variable without an example-file update", () => {
-    const result = analyze(loadFixture("new-env-without-example.json"));
+    const result = analyze({
+      ...loadFixture("new-env-without-example.json"),
+      exampleFileContents: { ".env.example": "PORT=3000\n" },
+    });
     const findings = findingsByCheck(result.findings, "missing-env-example");
     assert.equal(findings.length, 1);
     assert.match(findings[0]?.message ?? "", /BILLING_API_KEY/);
@@ -68,7 +71,10 @@ describe("analyze", () => {
   });
 
   it("detects new Python environment variables", () => {
-    const result = analyze(loadFixture("python-env-without-example.json"));
+    const result = analyze({
+      ...loadFixture("python-env-without-example.json"),
+      exampleFileContents: { ".env.example": "PORT=3000\n" },
+    });
     const findings = findingsByCheck(result.findings, "missing-env-example");
     assert.equal(findings.length, 1);
     assert.match(findings[0]?.message ?? "", /DATABASE_URL/);
@@ -77,6 +83,7 @@ describe("analyze", () => {
   it("skips environment detection when a changed file has no patch or contents", () => {
     const result = analyze(loadFixture("missing-patch-skips-content-checks.json"));
     assert.equal(findingsByCheck(result.findings, "missing-env-example").length, 0);
+    assert.equal(result.incomplete.some((item) => item.checkId === "missing-env-example"), true);
   });
 
   it("flags Prisma schema changes without a migration", () => {
@@ -167,6 +174,9 @@ describe("analyze", () => {
       assert.equal(typeof finding.message, "string");
       assert.ok(Array.isArray(finding.evidence));
       assert.ok(finding.evidence.length > 0);
+      assert.equal(typeof finding.title, "string");
+      assert.equal(typeof finding.remediation, "string");
+      assert.equal(typeof finding.confidence, "string");
     }
   });
 });

@@ -1,4 +1,5 @@
-import { entrypointExportChanged } from "../diff.js";
+import { entrypointExportChanged, hasTextualChangeData } from "../diff.js";
+import { createFinding, pushFinding } from "../findings.js";
 import {
   findPackageRoot,
   isContractFile,
@@ -25,6 +26,15 @@ export const missingDocsCheck: Check = (context) => {
     }
 
     if (!isPublicEntrypoint(file.path)) {
+      continue;
+    }
+
+    if (!hasTextualChangeData(file)) {
+      context.incomplete.push({
+        checkId: "missing-docs",
+        message: `Could not confirm whether public exports in ${file.path} changed because no patch or file contents were available.`,
+        evidence: [file.path],
+      });
       continue;
     }
 
@@ -58,13 +68,30 @@ export const missingDocsCheck: Check = (context) => {
       continue;
     }
 
+    if (!context.hasRepositoryIndex) {
+      context.incomplete.push({
+        checkId: "missing-docs",
+        message:
+          "Could not confirm whether documentation exists because the repository inventory was unavailable.",
+        evidence: relevantChanges.filter((item) => item.root === change.root).map((item) => item.path),
+      });
+      continue;
+    }
+
     const evidence = relevantChanges.filter((item) => item.root === change.root).map((item) => item.path);
-    findings.push({
-      checkId: "missing-docs",
-      severity: "warning",
-      message: `Public API or schema files changed without a related README or docs update.`,
-      evidence: [...new Set(evidence)].sort(),
-    });
+    pushFinding(
+      findings,
+      createFinding(context, {
+        checkId: "missing-docs",
+        severity: "warning",
+        title: "Missing documentation update",
+        message: `Public API or schema files changed without a related README or docs update.`,
+        evidence: [...new Set(evidence)].sort(),
+        remediation:
+          "Update the package README or a docs/documentation file so the public contract change is described for reviewers and consumers.",
+        confidence: "medium",
+      }),
+    );
   }
 
   return findings;
