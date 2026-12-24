@@ -1,0 +1,11 @@
+openapi: 3.0.3
+info:
+  title: MergeMinder Smoke API
+  version: 1.0.0
+paths:
+  /smoke:
+    get:
+      summary: Documentation smoke test
+      responses:
+        '200':
+          description: Successful response
